@@ -1,0 +1,66 @@
+# Builds two images and scans each before pushing, as trivy-action's README does, so neither report
+# holds a digest. Every action is pinned by commit SHA, as the organisation requires.
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  # Weekly, so Krino's backfill has history.
+  schedule:
+    - cron: "0 7 * * 2"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        variant: [debian, alpine]
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}/${{ matrix.variant }}:${{ github.ref_type == 'tag' && github.ref_name || github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - run: docker build --file "Dockerfile.${{ matrix.variant }}" --tag "$IMAGE" .
+
+      # Scanned from the local Docker, before the image is pushed.
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ env.IMAGE }}
+          format: json
+          output: trivy.json
+          list-all-pkgs: true
+          scanners: vuln
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: krino-scan-${{ matrix.variant }}
+          path: trivy.json
+
+      - run: docker push "$IMAGE"
+
+      # What Krino's tag lookup relies on, kept where anyone can check it.
+      - name: Record what Krino compares
+        run: |
+          raw=$(docker buildx imagetools inspect --raw "$IMAGE")
+          {
+            echo "### ${{ matrix.variant }}"
+            echo
+            echo "| Fact | Value |"
+            echo "| --- | --- |"
+            echo "| Docker image store | \`$(docker info --format '{{json .DriverStatus}}')\` |"
+            echo "| Report's \`Metadata.ImageID\` | \`$(jq -r .Metadata.ImageID trivy.json)\` |"
+            echo "| Report's \`Metadata.RepoDigests\` | \`$(jq -c '.Metadata.RepoDigests // []' trivy.json)\` |"
+            echo "| GHCR media type | \`$(jq -r .mediaType <<<"$raw")\` |"
+            echo "| GHCR digest | \`$(docker buildx imagetools inspect "$IMAGE" --format '{{json .Manifest}}' | jq -r .digest)\` |"
+            echo "| GHCR config digest | \`$(jq -r '.config.digest // "an index, no config"' <<<"$raw")\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
