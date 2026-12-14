@@ -1,0 +1,10 @@
+# Pinned to an old base on purpose, so Krino has real findings to triage.
+FROM python:3.11.8-alpine3.19@sha256:b6bd7d58b4e0f38cd151de9b96fffc9edf647bc6ba490ffe772d5d5eab11acda
+
+LABEL org.opencontainers.image.base.name="docker.io/library/python:3.11.8-alpine3.19" \
+      org.opencontainers.image.source="https://github.com/krino-demo/mobile-api"
+
+WORKDIR /srv
+RUN echo '<h1>Krino demo: mobile-api on Alpine</h1>' > index.html
+USER nobody
+CMD ["sh", "-c", "exec python -m http.server \"${PORT:-8080}\" --bind 0.0.0.0"]
