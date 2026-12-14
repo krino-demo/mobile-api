@@ -1,0 +1,10 @@
+# Pinned to an old base on purpose, so Krino has real findings to triage.
+FROM python:3.11.8-slim-bookworm@sha256:90f8795536170fd08236d2ceb74fe7065dbf74f738d8b84bfbf263656654dc9b
+
+LABEL org.opencontainers.image.base.name="docker.io/library/python:3.11.8-slim-bookworm" \
+      org.opencontainers.image.source="https://github.com/krino-demo/mobile-api"
+
+WORKDIR /srv
+RUN echo '<h1>Krino demo: mobile-api on Debian</h1>' > index.html
+USER nobody
+CMD ["sh", "-c", "exec python -m http.server \"${PORT:-8080}\" --bind 0.0.0.0"]
